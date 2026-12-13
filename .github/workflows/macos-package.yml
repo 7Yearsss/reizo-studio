@@ -7,6 +7,9 @@ on:
       - package.json
       - package-lock.json
       - scripts/verify-macos-package.sh
+      - scripts/prepare-mac-icon.mjs
+      - src/shared/macSigning.ts
+      - resources/entitlements.mac.plist
       - .github/workflows/macos-package.yml
       - .github/workflows/release.yml
 

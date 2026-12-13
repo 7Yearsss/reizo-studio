@@ -1,6 +1,7 @@
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { OfflineSquirrelMaker } from './scripts/offline-squirrel-maker';
 import { MakerZIP } from '@electron-forge/maker-zip';
+import { MakerDMG } from '@electron-forge/maker-dmg';
 import { MakerDeb } from '@electron-forge/maker-deb';
 import { MakerRpm } from '@electron-forge/maker-rpm';
 import { VitePlugin } from '@electron-forge/plugin-vite';
@@ -9,6 +10,7 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { macNotarizeOptions, macSignOptions } from './src/shared/macSigning';
 
 const config: ForgeConfig = {
   hooks: {
@@ -21,6 +23,11 @@ const config: ForgeConfig = {
     // Forge also runs generateAssets during `start`. Build video resources only
     // when packaging; development uses the existing editor runtime on demand.
     prePackage: async (_config, platform, arch) => {
+      if (platform === 'darwin') {
+        // resources/ only has .ico/.png; build the .icns with sips + iconutil.
+        execFileSync(process.execPath, ['scripts/prepare-mac-icon.mjs'], { stdio: 'inherit' });
+        _config.packagerConfig = { ..._config.packagerConfig, icon: path.resolve('.cache/mac-icon/icon') };
+      }
       execFileSync(process.execPath, ['scripts/prepare-voice-model.mjs'], { stdio: 'inherit', windowsHide: true });
       const voiceResources = _config.packagerConfig?.extraResource;
       _config.packagerConfig = { ..._config.packagerConfig, extraResource: [...(Array.isArray(voiceResources) ? voiceResources : voiceResources ? [voiceResources] : []), path.resolve('.cache/voice-model')] };
@@ -44,20 +51,14 @@ const config: ForgeConfig = {
     ignore: (file) => Boolean(file) && file !== '/.vite' && !/^\/\.vite\/(build|renderer)(?:\/|$)/.test(file),
     executableName: 'reizo-studio',
     protocols: [{ name: 'Reizo Studio', schemes: ['reizo'] }],
-    extendInfo: { NSMicrophoneUsageDescription: '将你的语音在本机转为对话草稿。' },
-    // Re-sign the entire bundle after Packager changes Info.plist and Electron
-    // fuses. Ad-hoc signing restores integrity; it is not Developer ID signing
-    // or notarization and does not enable trusted macOS automatic updates.
-    osxSign: {
-      identity: '-',
-      identityValidation: false,
-      preAutoEntitlements: false,
-      preEmbedProvisioningProfile: false,
-      // osx-sign defaults to hardened runtime, whose library validation rejects
-      // the ad-hoc Electron Framework at launch ("different Team IDs"). Without
-      // a Developer ID there is no shared Team ID, so leave it off.
-      optionsForFile: () => ({ timestamp: 'none', hardenedRuntime: false }),
+    extendInfo: {
+      NSMicrophoneUsageDescription: '将你的语音在本机转为对话草稿。',
+      NSAppleEventsUsageDescription: '让 Agent 在你允许后读取前台应用并操作键盘鼠标。',
     },
+    // Developer ID signing and notarization when the Apple credentials are in
+    // the environment (see src/shared/macSigning.ts); ad-hoc signing otherwise.
+    osxSign: macSignOptions(process.env),
+    osxNotarize: process.platform === 'darwin' ? macNotarizeOptions(process.env) : undefined,
     // WASM binaries for the local matting feature (onnxruntime-web): copied
     // flat into resources/ so /api/matting/ort/* can serve them in packaged
     // builds. The asyncify variants are intentionally left out (~25MB) — the
@@ -75,6 +76,7 @@ const config: ForgeConfig = {
   makers: [
     new OfflineSquirrelMaker({}),
     new MakerZIP({}, ['darwin']),
+    new MakerDMG({ format: 'ULFO' }, ['darwin']),
     new MakerRpm({ options: { icon: 'resources/icon.png' } }),
     new MakerDeb({ options: { icon: 'resources/icon.png' } }),
   ],

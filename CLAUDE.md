@@ -91,6 +91,7 @@ Electron GUI click-through in a headless environment).
 | Voice input | `server/voice/`, renderer `VoiceInputButton` + recognition worker | `docs/voice-input.md` |
 | Security guards (permissions, MCP pinning, remote fetch, secrets) | — | `docs/security-adversarial.md` — every row bound to a test; add a row with any new attack surface |
 | Incident notes | — | `docs/operations/` (dated postmortems for chat / video / model-catalog failures) |
+| macOS signing, notarization, DMG | `forge.config.ts`, `shared/macSigning.ts`, `.github/workflows/release.yml` | `docs/macos-signing.md` |
 
 `docs/*.md` are long-form design, planning and research notes; many describe batches of work.
 Treat them as background, and confirm current behavior in code before relying on them.
