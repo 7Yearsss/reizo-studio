@@ -13,9 +13,18 @@ while IFS= read -r -d '' archive; do
     codesign --verify --deep --strict --verbose=2 "$app"
     codesign --display --verbose=2 "$app"
     node scripts/verify-voice-model.mjs "$app/Contents/Resources"
+    if [[ -n "${APPLE_SIGN_IDENTITY:-}" ]]; then
+      # Developer ID builds must carry hardened runtime and a stapled
+      # notarization ticket, so Gatekeeper opens them without a warning.
+      if ! codesign --display --verbose=2 "$app" 2>&1 | grep -q 'flags=.*runtime'; then
+        echo "Hardened runtime must be on for Developer ID signed app: $app" >&2
+        exit 1
+      fi
+      xcrun stapler validate "$app"
+      spctl --assess --type execute --verbose=2 "$app"
     # Hardened runtime (flags=...runtime) enables library validation and makes
     # dyld reject the ad-hoc Electron Framework at launch.
-    if codesign --display --verbose=2 "$app" 2>&1 | grep -q 'flags=.*runtime'; then
+    elif codesign --display --verbose=2 "$app" 2>&1 | grep -q 'flags=.*runtime'; then
       echo "Hardened runtime must be off for ad-hoc signed app: $app" >&2
       exit 1
     fi
@@ -31,5 +40,14 @@ while IFS= read -r -d '' archive; do
 done < <(find out/make -type f -name '*.zip' -print0)
 if [[ "$checked" -eq 0 ]]; then
   echo 'No macOS release ZIP found to verify' >&2
+  exit 1
+fi
+dmg_count=0
+while IFS= read -r -d '' dmg; do
+  hdiutil verify "$dmg"
+  dmg_count=$((dmg_count + 1))
+done < <(find out/make -type f -name '*.dmg' -print0)
+if [[ "$dmg_count" -eq 0 ]]; then
+  echo 'No macOS DMG found to verify' >&2
   exit 1
 fi
